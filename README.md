@@ -72,8 +72,10 @@ CVE-2026-107406 (CTX697191: 14.1-73.46, 13.1-64.29 - for a SAML IdP, or an SP
 on a build before 14.1-73.37 / 13.1-64.23); if CVE-2026-88779 is not fixed,
 attempts from 2 October 2026 on (the SAML attack wave) are marked too. On every
 box, a further line says whether the build includes the fixes of CTX697263
-(PHP2Shell: 14.1-73.49, 13.1-64.32) and CTX697305 (28 CVEs: 14.1-73.57,
-13.1-64.39). 15.1 is a Technology Preview: it is shown as vulnerable, there is
+(PHP2Shell: 14.1-73.49, 13.1-64.32), CTX697305 (28 CVEs: 14.1-73.57,
+13.1-64.39) and CTX697390 (12 CVEs: 14.1-73.64, 13.1-64.43), and shows the
+SHA-256 of the boot loader `/flash/boot/loader` to compare with your other
+boxes (a firmware upgrade does not always replace the loader). 15.1 is a Technology Preview: it is shown as vulnerable, there is
 no fix for it yet.
 
 The numbers in the `RESULT` line count finding blocks, i.e. kinds of evidence,
@@ -83,7 +85,7 @@ section that explains the result in plain words.
 Example:
 
 ```
-NetScaler quick hunt 2.6 - ns01 - 2026-09-30 14:43
+NetScaler quick hunt 2.7 - ns01 - 2026-09-30 14:43
 Build: 14.1-73.37 - includes the fix for CVE-2026-88771/88772
        fixed build running since 2026-09-28 11:55 UTC (first boot after the install; installed 2026-09-28 11:48 UTC)
 
@@ -444,27 +446,55 @@ If a check crashes, it is reported as `[SKIPPED]` and the remaining checks still
     off. It cannot verify the rule itself: a bound policy is listed as `REVIEW`
     too, to compare with the one from Citrix support. A fixed build needs none
     of this; an unidentified build is reported as "fix status unknown".
-26. **Newest bulletins: CTX697263 (PHP2Shell) and CTX697305** - both apply to
-    every NetScaler, whatever its configuration. PHP2Shell (PHP
-    CVE-2026-109618 / 109619) is in the management GUI and NITRO, exploited in
-    the wild and on the CISA KEV list; fixed in 14.1-73.49 / 13.1-64.32 /
-    13.1-37.286. CTX697305 (12 November 2026) fixes 28 CVEs with CVSS up to
-    9.5; CVE-2026-120868 needs no special configuration. A build without these
-    fixes is `REVIEW`: upgrade to 14.1-73.58 / 13.1-64.39 or later (FIPS:
-    14.1-73.58 FIPS, 13.1-37.293). Until then, allow management access only from
-    admin networks (`add ns acl`, CTX228148). To help decide which boxes to
-    upgrade first, the finding also lists which other CTX697305 CVEs the saved
-    configuration (each partition) is exposed to, by the preconditions Citrix
-    publishes: Gateway / AAA and HDX virtual servers, EPA, Email OTP, KBA, SAML,
-    WebAuth and certificate actions, `B64DECODE` in a policy, HTTP/2 in a
-    virtual server's HTTP profile, AppFW protections, SMPP, PUSH, RTSP,
-    DIAMETER / SIP_TCP / MQTT / RADIUS and HTTP_QUIC virtual servers, DNS with
-    recursive resolution, DoH, GSLB options, SIP ALG / DNS answer-section
-    logging, Encrypted Client Hello and SafeNet HSM keys, and BGP neighbors
-    without a TCP-MD5 password (`ZebOS.conf`). Only counts are shown, no names.
+26. **Newest bulletins: CTX697263 (PHP2Shell), CTX697305 and CTX697390** -
+    all three apply to every NetScaler, whatever its configuration. PHP2Shell
+    (PHP CVE-2026-109618 / 109619) is in the management GUI and NITRO,
+    exploited in the wild and on the CISA KEV list; fixed in 14.1-73.49 /
+    13.1-64.32 / 13.1-37.286. CTX697305 (12 November 2026) fixes 28 CVEs with
+    CVSS up to 9.5 (CVE-2026-120868 needs no special configuration); fixed in
+    14.1-73.57 / 13.1-64.39 / 13.1-37.293. CTX697390 (10 December 2026) fixes
+    12 CVEs with CVSS up to 9.4 (CVE-2026-141120 needs no special
+    configuration). A build without these fixes is `REVIEW`: upgrade to
+    14.1-73.64 / 13.1-64.43 or later (FIPS: 14.1-73.64 FIPS, 13.1-37.296).
+    Until then, allow management access only from admin networks (`add ns acl`,
+    CTX228148). To help decide which boxes to upgrade first, the finding also
+    lists, per bulletin, which other CVEs the saved configuration (each
+    partition) is exposed to, by the preconditions Citrix publishes.
+    CTX697390: Gateway / AAA virtual servers; LB / CS virtual servers, ADNS
+    services and SIP / RTSP ALG on LSN groups; LSN, NAT64, IP tunnels / VXLAN,
+    DHCP client, LLDP, WLM, HA nodes and cluster net profiles; SSL / DTLS
+    virtual servers and services, SSL interception, encryption keys and ICA
+    policies; HTTP / SSL / TCP and similar virtual servers; policy expressions
+    with TCP, UDP, MSSQL, XPATH, URLSET and similar, WASM, IC, SSL VPN or AAA;
+    GSLB sites; AppFW protections; and OSPFv3, IS-IS or RIP authentication
+    settings in `ZebOS.conf`. CTX697305: Gateway / AAA and HDX virtual
+    servers, EPA, Email OTP, KBA, SAML, WebAuth and certificate actions,
+    `B64DECODE` in a policy, HTTP/2 in a virtual server's HTTP profile, AppFW
+    protections, SMPP, PUSH, RTSP, DIAMETER / SIP_TCP / MQTT / RADIUS and
+    HTTP_QUIC virtual servers, DNS with recursive resolution, DoH, GSLB
+    options, SIP ALG / DNS answer-section logging, Encrypted Client Hello and
+    SafeNet HSM keys, and BGP neighbors without a TCP-MD5 password. Only counts
+    are shown, no names. NetScaler SVM (CVE-2026-141110) is not covered.
     Because of CVE-2026-111338, until the upgrade `httperror.log` can hold
     authentication material: nshunt masks NetScaler session cookies, session
     IDs and SAML responses in every line it prints.
+27. **FLASHHILL bootkit, WINDHILL and header-keyed login bypass** (PLUME
+    CASTLE, Google Threat Intelligence, December 2026). FLASHHILL replaces the
+    boot loader and, on every boot, plants a PHP web shell and a root shell
+    again; SMOKEHILL, a modified `tar`, puts it back during a firmware upgrade.
+    An upgrade or a config reset does not remove it: the box has to be rebuilt
+    (CTX694799). `COMPROMISE`: the bootkit code in `/flash/boot/loader*`
+    (GTIG's byte patterns), SMOKEHILL as `/usr/bin/tar`, FLASHHILL commands in
+    `nsstart.sh` / `nsstartpe.sh`, the web shell
+    `LogonPoint/Logon.htm` or `gui/vpn/mtmedia.html` with PHP code,
+    `/var/python/bin/pyrs` or a setuid `/var/python/bin/sh`, the WINDHILL Apache
+    module (`mod_auth_main.so`, `authnx_module`), and CS or authentication
+    policies keyed to the headers `Sec-Fetch-VpnAuth` / `Sec-Fetch-Vpnmfa` in
+    `ns.conf`, its backups or partition configs. `REVIEW`:
+    `/flash/nsconfig/.sigchk.disabled`, `/flash/boot/loader.bak`, `httpd.conf`
+    with the PHP block commented out, the web shell names without PHP code, and
+    other CS / authentication policies that only compare a request header with
+    a fixed value.
 
 ## Sharing the output
 
@@ -530,6 +560,10 @@ replace host names, user names and internal IPs if it leaves your organisation.
 - **Heuristics.** The JavaScript check can miss well-hidden code and can flag
   harmless files. Compare a flagged file against the same file on another
   appliance running the same build.
+- **Bootkits.** nshunt reads the boot loader with GTIG's published byte
+  patterns; a new variant may not match them. Compare the loader's SHA-256 on
+  the build line with your other boxes.
+- **NetScaler SVM** (SDX management) is not checked.
 - **Patching does not remove a past compromise.** If the appliance was ever
   compromised, rebuild it from a fresh install and rotate the `nsroot` password,
   LDAP bind passwords and certificate private keys.
@@ -549,7 +583,7 @@ Many indicators come from public research by Mandiant / Google Threat
 Intelligence ([hunting guide](https://cloud.google.com/blog/topics/threat-intelligence/defending-against-active-exploitation-of-citrix-netscaler-adc-and-gateway-appliances)),
 Palo Alto Networks Unit 42 ([threat brief](https://unit42.paloaltonetworks.com/netscaler-zero-days-exploited/)),
 SpiderLabs ([hunt indicators](https://www.levelblue.com/blogs/spiderlabs-blog/citrix-netscaler-cve-2026-88771-observed-exploitation-artifacts-and-hunt-indicators)),
-TENEX ([Platypus analysis](https://tenex.ai/blog/what-tenex-observed-inside-active-exploitation-of-netscaler-zero-day/)), Rapid7, GreyNoise, watchTowr, Lupovis, CERT-EU and Kevin Beaumont. The
+TENEX ([Platypus analysis](https://tenex.ai/blog/what-tenex-observed-inside-active-exploitation-of-netscaler-zero-day/)), Google Threat Intelligence ([PLUME CASTLE / FLASHHILL](https://cloud.google.com/blog/topics/threat-intelligence/from-edge-appliances-to-fileless-windows-residency-plume-castle-deploys-flashhill-bootkit-and-coldstart-memory-only-framework)), Rapid7, GreyNoise, watchTowr, Lupovis, CERT-EU and Kevin Beaumont. The
 checks added in 1.3, 1.6 and 2.1 are based on the indicator lists of Thomas
 Poppelgaard's [netscaler-ctx697096-checker](https://github.com/ThomasPoppelgaard/netscaler-ctx697096-checker)
 (v1.7 - v1.11), which include indicators from Gotham Technology Group, Manuel

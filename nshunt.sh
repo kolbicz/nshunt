@@ -18,7 +18,7 @@ grep -q "$(printf '\r')" "$0" && printf '%s\n' "ERROR: $0 has Windows line endin
 # logs or a check that crashed) or the report could not be saved - never
 # trust "no findings" with exit 2.
 
-VERSION=2.6
+VERSION=2.7
 
 # anonymise <host>: stdin report -> copy that can leave the organisation.
 # Masks the host name, internal IPs and the box's own addresses, public IPs
@@ -276,7 +276,7 @@ NOW=$(date -u +%Y%m%d%H%M)
 # SAML authentication configured (default or an admin partition)? Citrix, 2 Oct
 # 2026: such boxes are affected by a new, unfixed SAML issue that can run
 # commands on fixed builds too (reported from 2 Oct).
-SAMLCFG=""; SAMLIDP=""; FIX79=unknown; FIX406=unknown; AFF406=""; FIX263=unknown; FIX305=unknown
+SAMLCFG=""; SAMLIDP=""; FIX79=unknown; FIX406=unknown; AFF406=""; FIX263=unknown; FIX305=unknown; FIX390=unknown
 for c in "$R/flash/nsconfig/ns.conf" "$R"/flash/nsconfig/partitions/*/ns.conf; do
 	[ -f "$c" ] && grep -qiE '^add authentication (samlAction|samlIdPProfile) ' "$c" 2>/dev/null && SAMLCFG=1
 	[ -f "$c" ] && grep -qiE '^add authentication samlIdPProfile ' "$c" 2>/dev/null && SAMLIDP=1
@@ -364,6 +364,14 @@ if [ -n "$BUILD" ]; then
 	      else { ge 64 32 && FIX263=yes; } || FIX263=no; { ge 64 39 && FIX305=yes; } || FIX305=no; fi ;;
 	13.0|12.*|11.*|10.*) FIX263=no; FIX305=no ;;
 	esac
+	# CTX697390 (10 Dec 2026, 12 CVEs; CVE-2026-141120 needs no special
+	# configuration): 14.1-73.64, 13.1-64.43, 13.1 FIPS/NDcPP 13.1-37.296.
+	case "$REL" in
+	14.1) if [ "$BMA" -eq 37 ]; then FIX390=unknown; else { ge 73 64 && FIX390=yes; } || FIX390=no; fi ;;
+	13.1) if [ "$BMA" -eq 37 ]; then { ge 37 296 && FIX390=yes; } || FIX390=no
+	      else { ge 64 43 && FIX390=yes; } || FIX390=no; fi ;;
+	13.0|12.*|11.*|10.*) FIX390=no ;;
+	esac
 	# When did the fixed build start RUNNING? Installing it does not protect
 	# the box - the old build runs until the next boot. installns writes the
 	# kernel /flash/ns-<build>.gz once (kern.bootfile omits the .gz) and
@@ -419,11 +427,20 @@ if [ -n "$BUILD" ]; then
 	*)   echo "Build: $REL-$BMA.$BMI - fix status unknown (FIPS numbering or a release this script does not know) - compare with the Citrix bulletin CTX697096" ;;
 	esac
 	# the newest bulletins apply to every box, whatever its configuration
-	if [ "$FIX305" = yes ]; then echo "       includes the fixes of CTX697263 (PHP2Shell) and CTX697305 (28 CVEs, Nov 2026)"
-	elif [ "$FIX305" = no ]; then
-		if [ "$FIX263" = no ]; then echo "       VULNERABLE to CTX697263 (PHP2Shell, management GUI, exploited) and CTX697305 (28 CVEs, CVSS up to 9.5)"
-		else echo "       VULNERABLE to CTX697305 (28 CVEs, CVSS up to 9.5, one in every configuration)"; fi
-		echo "       - upgrade to 14.1-73.58 / 13.1-64.39 or later (FIPS: 14.1-73.58 FIPS, 13.1-37.293)"
+	if [ "$FIX390" = yes ]; then echo "       includes the fixes of CTX697263 (PHP2Shell), CTX697305 (Nov 2026) and CTX697390 (Dec 2026)"
+	elif [ "$FIX390" = no ]; then
+		m=""; [ "$FIX263" = no ] && m="CTX697263 (PHP2Shell, management GUI, exploited), "
+		[ "$FIX305" = no ] && m="${m}CTX697305 (28 CVEs), "
+		echo "       VULNERABLE to ${m}CTX697390 (12 CVEs, Dec 2026) - each with a CVE that affects every configuration"
+		echo "       - upgrade to 14.1-73.64 / 13.1-64.43 or later (FIPS: 14.1-73.64 FIPS, 13.1-37.296)"
+	fi
+	# FLASHHILL (GTIG, Dec 2026) replaces the boot loader and survives upgrades:
+	# its hash, to compare with a clean box on the same build
+	if [ -f "$R/flash/boot/loader" ]; then
+		if command -v sha256 >/dev/null 2>&1; then lh=$(sha256 -q "$R/flash/boot/loader" 2>/dev/null)
+		elif command -v sha256sum >/dev/null 2>&1; then lh=$(sha256sum "$R/flash/boot/loader" 2>/dev/null); lh=${lh%% *}
+		else lh=$(shasum -a 256 "$R/flash/boot/loader" 2>/dev/null); lh=${lh%% *}; fi
+		[ -n "$lh" ] && echo "       boot loader /flash/boot/loader SHA-256 $lh - compare with your other boxes (an upgrade does not always replace it)"
 	fi
 	# only boxes with SAML (SP or IdP) are affected by CVE-2026-88779
 	if [ -n "$SAMLCFG" ]; then
@@ -440,7 +457,7 @@ if [ -n "$BUILD" ]; then
 		else echo "       SAML is configured: CVE-2026-107406 fix status unknown - compare with the Citrix bulletin CTX697191"; fi
 	fi
 else
-	echo "Build: unknown - check with \"show ns version\" (fixed: 14.1-73.37, 13.1-64.24${SAMLCFG:+; with SAML: 14.1-73.46, 13.1-64.29}; latest bulletin CTX697305: 14.1-73.57, 13.1-64.39)"
+	echo "Build: unknown - check with \"show ns version\" (fixed: 14.1-73.37, 13.1-64.24${SAMLCFG:+; with SAML: 14.1-73.46, 13.1-64.29}; latest bulletin CTX697390: 14.1-73.64, 13.1-64.43)"
 fi
 
 # A corrupt or unreadable log must not look like "no findings": test every
@@ -1593,6 +1610,11 @@ done
 	# PitScaler.com), and residential-proxy probe senders Gotham saw (via the
 	# Poppelgaard checker 1.11): a hunting lead only.
 	OPP='165\.227\.201\.112|64\.225\.103\.14|159\.65\.104\.231|142\.93\.205\.229|182\.101\.54\.57|87\.224\.84\.82|120\.28\.233\.211|149\.28\.58\.71|23\.234\.111\.22|198\.13\.159\.233|85\.221\.203\.85|46\.150\.68\.55|159\.26\.103\.184|45\.249\.89\.172|197\.52\.9\.138|180\.242\.113\.168|85\.117\.117\.248|73\.43\.85\.7|88\.180\.103\.22|194\.28\.195\.90|95\.63\.246\.50|31\.13\.192\.160|185\.170\.55\.89|104\.203\.50\.26|37\.19\.221\.171|45\.143\.167\.96|206\.232\.71\.215|130\.94\.106\.141|58\.187\.56\.89|171\.106\.10\.118|82\.24\.212\.15|178\.66\.43\.241|185\.209\.15\.246|94\.190\.77\.195|93\.177\.60\.233|68\.46\.140\.222|178\.218\.40\.232|49\.36\.107\.103|191\.37\.30\.194|72\.73\.231\.73|95\.229\.84\.239|113\.137\.102\.68|47\.243\.125\.255|47\.76\.92\.109|8\.217\.173\.25|8\.210\.67\.91|47\.239\.205\.29|47\.76\.132\.65|8\.218\.219\.56|47\.76\.102\.1|47\.76\.63\.52|8\.210\.119\.74|64\.177\.93\.71|44\.252\.255\.141|194\.242\.130\.193|125\.122\.56\.47|23\.132\.164\.35|54\.70\.59\.128|44\.226\.128\.41|4\.246\.63\.96|130\.94\.20\.222|13\.59\.243\.24|100\.40\.202\.26|114\.181\.20\.159|114\.37\.217\.107|142\.129\.220\.168|153\.66\.69\.45|173\.77\.155\.230|184\.12\.39\.60|199\.79\.241\.36|202\.60\.177\.157|204\.210\.216\.23|209\.79\.172\.70|209\.99\.184\.231|210\.252\.36\.116|24\.126\.15\.56|27\.98\.42\.70|45\.36\.42\.217|47\.227\.98\.207|66\.188\.65\.11|67\.224\.124\.236|68\.99\.0\.48|71\.163\.14\.19|71\.163\.176\.214|73\.22\.64\.16|74\.244\.147\.208|74\.99\.67\.70|76\.36\.174\.5|76\.72\.187\.172|96\.248\.121\.105|97\.205\.234\.34|98\.29\.80\.205|99\.110\.24\.72|185\.218\.86\.25|79\.141\.161\.139|216\.252\.238\.222|38\.60\.206\.53|38\.60\.212\.144|149\.102\.254\.17|130\.94\.19\.84|138\.199\.60\.[0-9]{1,3}|194\.127\.166\.(19|32|36|70|126)|185\.220\.101\.54|192\.42\.116\.(62|65|101)|185\.100\.87\.166|72\.5\.65\.111|45\.153\.212\.101|46\.233\.40\.20|46\.236\.167\.143|46\.33\.33\.95|49\.150\.197\.119|78\.190\.152\.64|81\.10\.79\.197|95\.105\.74\.172|100\.38\.125\.66|102\.213\.132\.123|102\.222\.146\.45|103\.181\.212\.245|103\.197\.249\.161|103\.83\.146\.100|111\.92\.128\.89|114\.145\.49\.215|120\.244\.160\.182|125\.62\.88\.26|154\.183\.158\.198|154\.241\.254\.9|174\.60\.63\.37|177\.52\.203\.23|183\.63\.88\.227|190\.117\.56\.56|195\.62\.37\.119|207\.48\.184\.10'
+	# PLUME CASTLE (GTIG, 10 Dec 2026): its obfuscation network of hijacked
+	# VoIP / NAS / router devices - a lead, ordinary owners use them too
+	OPP="$OPP|104\.175\.8\.179|104\.190\.218\.248|104\.195\.140\.74|104\.33\.27\.217|104\.34\.182\.166|108\.204\.95\.81|134\.215\.20\.85|136\.25\.55\.216|136\.30\.3\.71|141\.134\.17\.224|142\.196\.99\.19|149\.75\.160\.10|162\.221\.31\.13|2\.249\.119\.198|204\.57\.248\.246|24\.113\.137\.50|50\.246\.30\.1|76\.132\.44\.17"
+	# AAA command-injection attempts in ns.log (community IoC script, 5 Nov 2026) - single source
+	OPP="$OPP|167\.88\.173\.157"
 	# PHP2Shell (CTX697263): addresses from CISA's SIGMA rule r2 (5 Nov) - they
 	# attack PHP sites everywhere, a hit on the management GUI is a lead
 	OPP="$OPP|101\.133\.233\.159|103\.114\.163\.188|103\.216\.220\.92|104\.248\.145\.184|117\.55\.202\.115|130\.12\.180\.89|130\.94\.67\.235|134\.199\.154\.64|134\.209\.159\.64|135\.136\.21\.120|143\.246\.223\.124|144\.217\.161\.236|147\.182\.234\.126|15\.204\.59\.70|152\.42\.245\.8|162\.35\.99\.94|169\.58\.138\.154|172\.234\.200\.18|176\.124\.32\.170|18\.136\.195\.202|18\.225\.170\.231|185\.225\.191\.232|185\.242\.106\.140|198\.41\.83\.165|198\.41\.83\.174|2\.27\.248\.209|2\.59\.133\.151|208\.115\.245\.102|208\.115\.245\.98|208\.115\.245\.99|221\.14\.159\.134|23\.226\.136\.36|23\.27\.25\.75|3\.144\.181\.153|31\.223\.184\.166|31\.56\.53\.223|34\.146\.20\.31|37\.19\.200\.5|38\.60\.136\.217|38\.60\.206\.217|45\.198\.224\.169|45\.225\.135\.53|45\.39\.190\.176|45\.83\.180\.113|49\.43\.128\.164|77\.90\.185\.20|78\.17\.70\.38|81\.17\.100\.107|85\.11\.167\.243|85\.121\.179\.129|91\.90\.123\.25|92\.118\.112\.100|95\.217\.98\.37|95\.41\.54\.130|96\.126\.130\.81"
@@ -1605,7 +1627,7 @@ done
 		# 138.199.60.x: the range the SAML attack came from, Gotham; addresses
 		# listed as attackers above are not counted again here)
 		awk -F '\t' '{ printf "%-16s %d log line(s)\n", $2, $1 }' > "$T/f3"
-	finding ATTEMPT "Opportunistic scanners and unattributed attack waves (GreyNoise, TENEX, PHP2Shell) - hunting lead only, often residential or proxy addresses: do not block on this alone" "$T/f3"
+	finding ATTEMPT "Opportunistic scanners and unattributed attack waves (GreyNoise, TENEX, PHP2Shell, PLUME CASTLE relays) - hunting lead only, often residential or proxy addresses: do not block on this alone" "$T/f3"
 	# Live connections (not the shared WARP addresses): from the box out to a
 	# listed IP is COMPROMISE; to a service port of the box (an attack or scan
 	# going on) is ATTEMPT
@@ -2253,15 +2275,17 @@ done
 	finding REVIEW "SAML stopgap: a responder policy is bound, its rule is not verified - compare it with Citrix's" "$T/f9"
 ) || { echo "[SKIPPED] check 25 (SAML responder policy) stopped with an error (exit $?)"; echo SKIPPED >> "$T/count"; }
 
-# --- 26. Newest bulletins: CTX697263 (PHP2Shell) and CTX697305 ------------
+# --- 26. Newest bulletins: CTX697263 (PHP2Shell), CTX697305, CTX697390 --
 (
-	# Both apply to every box, whatever its configuration: PHP2Shell is in the
-	# management GUI and NITRO (NSIP, management SNIPs, CLIP), exploited and on
-	# CISA KEV since 26 Oct 2026; CTX697305 (12 Nov 2026) fixes 28 CVEs, among
-	# them CVE-2026-120868 (CVSS 9.3, default configuration). No exploitation
-	# of CTX697305 was known when it was published.
+	# All three apply to every box, whatever its configuration: PHP2Shell is in
+	# the management GUI and NITRO (NSIP, management SNIPs, CLIP), exploited and
+	# on CISA KEV since 26 Oct 2026; CTX697305 (12 Nov 2026, 28 CVEs) has
+	# CVE-2026-120868 and CTX697390 (10 Dec 2026, 12 CVEs) CVE-2026-141120, which
+	# need no special configuration. No exploitation of CTX697305 or CTX697390
+	# was known when they were published.
 	: > "$T/f"
-	[ "$FIX305" = no ] || exit 0
+	[ "$FIX390" = no ] || exit 0
+	b305=""; [ "$FIX305" = no ] && b305=1
 	{ echo "This build ($REL-$BMA.$BMI) is missing:"
 	  if [ "$FIX263" = no ]; then
 		echo "  CTX697263 - PHP2Shell (PHP CVE-2026-109618 / 109619, CVSS 9.2) in the management GUI and NITRO,"
@@ -2269,19 +2293,19 @@ done
 		echo "              Until the upgrade: allow management access only from admin networks"
 		echo "              (add ns acl ..., CTX228148) - never expose the NSIP, management SNIPs or CLIP."
 	  fi
-	  echo "  CTX697305 - 28 CVEs (Nov 2026, CVSS up to 9.5); CVE-2026-120868 (9.3) affects every"
-	  echo "              configuration. No exploitation known when it was published."
-	  echo "Upgrade: 14.1-73.58 / 13.1-64.39 or later (FIPS: 14.1-73.58 FIPS, 13.1-FIPS/NDcPP 13.1-37.293)."; } > "$T/f"
-	# Which CTX697305 CVEs this configuration is also exposed to, by the
+	  [ -n "$b305" ] && echo "  CTX697305 - 28 CVEs (Nov 2026, CVSS up to 9.5); fixed in 14.1-73.57 / 13.1-64.39 / 13.1-37.293."
+	  echo "  CTX697390 - 12 CVEs (Dec 2026, CVSS up to 9.4); fixed in 14.1-73.64 / 13.1-64.43 / 13.1-37.296."
+	  echo "Upgrade: 14.1-73.64 / 13.1-64.43 or later (FIPS: 14.1-73.64 FIPS, 13.1-FIPS/NDcPP 13.1-37.296)."; } > "$T/f"
+	# Which CVEs of the bulletins this configuration is also exposed to, by the
 	# preconditions Citrix lists (saved config, per partition). Only a guide for
-	# priorities: CVE-2026-120868 alone needs the upgrade.
+	# priorities: CVE-2026-141120 (and 120868) alone need the upgrade.
 	for c in "$R/flash/nsconfig/ns.conf" "$R"/flash/nsconfig/partitions/*/ns.conf; do
 		[ -f "$c" ] || continue
 		case "$c" in
 		*/partitions/*) p=${c%/ns.conf}; where="admin partition ${p##*/}" ;;
 		*) where="default partition" ;;
 		esac
-		awk -v where="$where" '
+		awk -v where="$where" -v b305="$b305" '
 		function tok(s,   t, q, e) { sub(/^ +/, "", s); q = substr(s, 1, 1)
 			if ((q == "\"" || q == "\047") && (e = index(substr(s, 2), q))) { t = substr(s, 2, e - 1); REST = substr(s, e + 2) }
 			else { match(s, /^[^ ]*/); t = substr(s, 1, RLENGTH); REST = substr(s, RLENGTH + 1) }
@@ -2291,7 +2315,10 @@ done
 		# virtual servers: type and HTTP profile
 		l ~ /^add (lb|cs|vpn|authentication|cr) vserver / { s = $0; sub(/^[^ ]+ +[^ ]+ +[^ ]+ +/, "", s); nm = tok(s)
 			ty = toupper(tok(REST)); kind = tolower($2); r = " " tolower(REST) " "
-			if (kind == "vpn" || kind == "authentication") hit("gw")
+			if (kind == "vpn" || kind == "authentication") { hit("gw"); hit("gw390") }
+			if (kind == "lb" || kind == "cs") hit("lbcs")
+			if (ty ~ /^(SSL|SSL_TCP|SSL_DIAMETER|SSL_FIX|SSL_PROXY|SSL_PUSH|USER_SSL_TCP|SIP_SSL|MONGO_TLS|MQTT_TLS|DOT|HTTP_QUIC)$/ || ((kind == "lb" || kind == "vpn") && ty == "DTLS") || r ~ / -dtls on /) hit("ssl390")
+			if (((kind == "lb" || kind == "cs") && ty ~ /^(HTTP|SSL|SSL_BRIDGE|TCP|SSL_TCP|FTP|NNTP|RTSP|RDP|DNS_TCP|DOT|SIP_TCP|SIP_SSL|DIAMETER|SSL_DIAMETER|MYSQL|MSSQL|ORACLE|SMPP|MQTT|MQTT_TLS|MONGO|MONGO_TLS|PROXY|SSL_PROXY|USER_TCP|USER_SSL_TCP|HTTP_QUIC)$/) || (kind == "vpn" && ty == "SSL")) hit("http390")
 			if (kind == "cr" && ty == "HDX") hit("hdx")
 			if ((kind == "lb" || kind == "cs") && ty == "SMPP") hit("smpp")
 			if (kind == "lb" && ty == "PUSH") hit("push")
@@ -2307,8 +2334,21 @@ done
 		l ~ /^(add|set) ns httpprofile / && l ~ / -http2 enabled( |$)/ { s = $0; sub(/^[^ ]+ +[^ ]+ +[^ ]+ +/, "", s); H2[tolower(tok(s))] = 1 }
 		l ~ /^set dns parameter / && l ~ / -recursion enabled( |$)/ { REC = 1 }
 		l ~ /^(add|set) dns profile / && l ~ / -recursiveresolution enabled( |$)/ { REC = 1 }
-		l ~ /^add lsn group / && l ~ / -rtspalg enabled( |$)/ { hit("rtsp") }
-		l ~ /^add lsn group / && l ~ / -sipalg enabled( |$)/ { hit("sipdns") }
+		l ~ /^add lsn group / && l ~ / -rtspalg enabled( |$)/ { hit("rtsp"); hit("lbcs") }
+		l ~ /^add lsn group / && l ~ / -sipalg enabled( |$)/ { hit("sipdns"); hit("lbcs") }
+		# CTX697390 preconditions
+		l ~ /^add service .* adns(_tcp|_doh|_dot)? / { hit("lbcs") }
+		l ~ /^add (service [^ ]+ [^ ]+|servicegroup [^ ]+) (ssl|ssl_tcp|ssl_diameter|ssl_fix|user_ssl_tcp|sip_ssl|logstream_ssl|mongo_tls|mqtt_tls|dot|adns_dot|adns_doh|http_quic|dtls) / { hit("ssl390") }
+		l ~ /^(add|set) ssl profile .* -sslinterception enabled/ || l ~ /^add ns encryptionkey / || l ~ /[.](decrypt|encrypt)[(]/ { hit("ssl390") }
+		l ~ /^bind ((vpn|cs|cr) vserver |appflow global).* -type ica_req(uest|_default|_override)/ { hit("ssl390") }
+		(l ~ /^enable ns feature / && l ~ / lsn( |$)/) || l ~ /^set lldp param .* -mode (transceiver|transmitter|receiver)/ || l ~ /^set interface .* -lldpmode (transceiver|transmitter|receiver)/ ||
+			l ~ /^set ns dhcpparams .* -dhcpclient on/ || l ~ /^add lb wlm / || l ~ /^add (iptunnel|ip6tunnel|vxlan|netbridge) / || l ~ /^set ipv6 .* -natprefix / ||
+			l ~ /^add lsn (pool|client|group) / || l ~ /^add ha node [1-9]/ { hit("feat") }
+		l ~ /^add cluster instance / { CL = 1 }
+		l ~ /^add netprofile .* -srcip [0-9a-f]*:[0-9a-f:]* .*-td [1-9]/ { NP = 1 }
+		l ~ /^add (wasm module|feo policy|contentinspection policy) / || (l ~ /^enable ns feature / && l ~ / (ic|sslvpn|aaa)( |$)/) || l ~ /-enablehaobjpersist|-invalobjects/ { hit("expr") }
+		l ~ /^(add|set) [a-z]+ (policy|action|expression|policylabel) / && l ~ /"[^"]*(^|[^a-z_])(tcp|udp|mssql|auth_keyid|xpath|xml_decrypt|urlset)([^a-z_]|$)/ { hit("expr") }
+		l ~ /^add gslb site / { hit("gslbsite") }
 		l ~ /^(add|set) dns profile / && l ~ / -dnsanswerseclogging enabled( |$)/ { hit("sipdns") }
 		l ~ /^add authentication samlaction / { hit("saml") }
 		l ~ /^add authentication webauthaction / { hit("webauth") }
@@ -2319,7 +2359,7 @@ done
 		index(l, "b64decode") { hit("b64") }
 		# AppFW protections Citrix names; a NONE action is off
 		l ~ /^(add|set) appfw profile / { n = split(l, w, / +/)
-			for (i = 4; i < n; i++) if (w[i] ~ /^-(apispec|grpcaction|signatures|postbodylimitsignature|xml(dos|format|validation|wsi|sqlinjection|xss|attachment|soapfault)action|infercontenttypexmlpayloadaction|fieldconsistencyaction|sqlinjectionaction|fieldformataction|starturlaction|excludefileuploadfromchecks|sessionlessurlclosure|starturlclosure)$/ && w[i + 1] != "none" && w[i + 1] != "off" && w[i + 1] != "\"\"") { hit("appfw"); break } }
+			for (i = 4; i < n; i++) if (w[i] ~ /^-(apispec|grpcaction|signatures|postbodylimitsignature|xml(dos|format|validation|wsi|sqlinjection|xss|attachment|soapfault)action|infercontenttypexmlpayloadaction|fieldconsistencyaction|sqlinjectionaction|fieldformataction|starturlaction|excludefileuploadfromchecks|sessionlessurlclosure|starturlclosure)$/ && w[i + 1] != "none" && w[i + 1] != "off" && w[i + 1] != "\"\"") { hit("appfw"); hit("appfw390"); break } }
 		# GSLB: Metric Exchange is on unless disabled
 		l ~ /^add gslb site / && l !~ / -metricexchange disabled( |$)/ { hit("gslb") }
 		l ~ /^set gslb parameter / && l ~ / -automaticconfigsync enabled( |$)/ { hit("gslb") }
@@ -2329,8 +2369,19 @@ done
 		l ~ /^add (ssl )?hsmkey / && l ~ / -hsmtype safenet( |$)/ { hit("ssl") }
 		END {
 			if (REC && DP) hit("dnsrec")
+			if (CL && NP) hit("feat")
 			for (i = 1; i <= nv; i++) if ((V[i] == "" && H2["nshttp_default_profile"]) || (V[i] != "" && H2[tolower(V[i])])) hit("h2")
 			split("gw hdx epa email kba saml webauth cert b64 h2 appfw smpp dnsrec doh push rtsp diam gslb sipdns quic ssl", K, " ")
+			split("gw390 lbcs feat ssl390 http390 expr gslbsite appfw390", K9, " ")
+			L["gw390"] = "CVE-2026-141111 (9.3) - Gateway or AAA virtual server"
+			L["lbcs"] = "CVE-2026-141112 (9.3) - LB or CS virtual server, ADNS service, or SIP / RTSP ALG on an LSN group"
+			L["feat"] = "CVE-2026-141113 (9.3) - LSN, NAT64, IP tunnel / VXLAN, DHCP client, LLDP, WLM, HA or cluster net profile"
+			L["ssl390"] = "CVE-2026-141115 (8.7) - SSL / DTLS virtual server or service, SSL interception, encryption keys or ICA policies"
+			L["http390"] = "CVE-2026-141117 (8.7) - HTTP, SSL, TCP or similar LB / CS / VPN virtual server"
+			L["expr"] = "CVE-2026-141118 (8.7) - policy expressions (TCP, UDP, XPATH, URLSET, ...), WASM, IC, SSL VPN or AAA"
+			L["gslbsite"] = "CVE-2026-141116 (8.7) - GSLB site"
+			L["appfw390"] = "CVE-2026-141119 (8.3) - AppFW / API security profile with affected protections"
+			for (i = 1; i in K9; i++) if (N[K9[i]]) printf "390\t  %s  (%s: %d)\n", L[K9[i]], where, N[K9[i]]
 			L["gw"] = "CVE-2026-107412 (9.5), 120864 (9.3), 111342, 111333 - Gateway or AAA virtual server"
 			L["hdx"] = "CVE-2026-120864 (9.3) - CR virtual server of type HDX"
 			L["epa"] = "CVE-2026-111334 (9.3) - Endpoint Analysis (EPA)"
@@ -2352,28 +2403,131 @@ done
 			L["sipdns"] = "CVE-2026-120862 (8.7) - SIP ALG on an LSN group or DNS answer-section logging"
 			L["quic"] = "CVE-2026-120865 (8.7) - HTTP_QUIC virtual server"
 			L["ssl"] = "CVE-2026-120867 (8.7) - TLS 1.3 Encrypted Client Hello or SafeNet HSM key"
-			for (i = 1; i in K; i++) if (N[K[i]]) printf "  %s  (%s: %d)\n", L[K[i]], where, N[K[i]] }' "$c" 2>>"$E"
+			if (b305) for (i = 1; i in K; i++) if (N[K[i]]) printf "305\t  %s  (%s: %d)\n", L[K[i]], where, N[K[i]] }' "$c" 2>>"$E"
 	done > "$T/f3"
-	# BGP (CVE-2026-120866): feature on and a neighbor without a TCP-MD5 password
-	if grep -qiE '^enable ns feature .* bgp( |$)' "$R/flash/nsconfig/ns.conf" 2>>"$E" && [ -f "$R/flash/nsconfig/ZebOS.conf" ]; then
-		awk '{ l = tolower($0) } l ~ /^ *neighbor [^ ]+ remote-as / { split(l, w, / +/); n = (w[1] == "" ? w[3] : w[2]); NB[n] = 1 }
+	# dynamic routing (ZebOS.conf): BGP without TCP-MD5 (CVE-2026-120866);
+	# OSPFv3 without IPsec, IS-IS clear-text or RIP MD5 auth (CVE-2026-141114)
+	if [ -f "$R/flash/nsconfig/ZebOS.conf" ] && grep -qiE '^enable ns feature .* (bgp|ospf|rip|isis)( |$)' "$R/flash/nsconfig/ns.conf" 2>>"$E"; then
+		awk -v b305="$b305" '{ l = tolower($0) }
+			l ~ /^ *neighbor [^ ]+ remote-as / { split(l, w, / +/); n = (w[1] == "" ? w[3] : w[2]); NB[n] = 1 }
 			l ~ /^ *neighbor [^ ]+ password / { split(l, w, / +/); n = (w[1] == "" ? w[3] : w[2]); PW[n] = 1 }
-			END { for (n in NB) if (!(n in PW)) k++; if (k) printf "  CVE-2026-120866 (7.7) - BGP neighbor without TCP-MD5 password  (ZebOS.conf: %d)\n", k }' \
+			l ~ /^ *(router ipv6 ospf|ipv6 router ospf|router ospf6)/ { O6 = 1 }
+			l ~ /ipsec spi / { IP6 = 1 }
+			l ~ /^ *router isis/ { IS = 1 }
+			l ~ /(area-password|domain-password|authentication mode text)/ { ISA = 1 }
+			l ~ /ip rip authentication mode md5/ { RM = 1 }
+			END { for (n in NB) if (!(n in PW)) k++
+				if (k && b305) printf "305\t  CVE-2026-120866 (7.7) - BGP neighbor without TCP-MD5 password  (ZebOS.conf: %d)\n", k
+				if ((O6 && !IP6) || (IS && ISA) || RM) printf "390\t  CVE-2026-141114 (7.7) - dynamic routing: OSPFv3 without IPsec, IS-IS clear-text or RIP MD5 authentication  (ZebOS.conf)\n" }' \
 			"$R/flash/nsconfig/ZebOS.conf" 2>>"$E" >> "$T/f3"
 	fi
-	{ echo "All builds before the fix: CVE-2026-120868 (9.3, every configuration); CVE-2026-120863 (8.7)"
-	  echo "if the NSIP can be reached from untrusted networks."
-	  if [ -s "$T/f3" ]; then echo "This configuration is also exposed to (Citrix's preconditions, saved config; count of matching entries):"; cat "$T/f3"
-	  else echo "None of the configuration-dependent CVEs of CTX697305 matches the saved config."; fi
+	TAB=$(printf '\t')
+	{ echo "Every configuration: CVE-2026-141120 (8.8)${b305:+, CVE-2026-120868 (9.3)}; if the management interface"
+	  echo "can be reached from untrusted networks: CVE-2026-141121 (8.7)${b305:+, CVE-2026-120863 (8.7)}."
+	  if grep -q "^390$TAB" "$T/f3"; then
+		echo "CTX697390 - this configuration is also exposed to (Citrix's preconditions, saved config; count of matching entries):"
+		grep "^390$TAB" "$T/f3" | cut -f2-
+	  else echo "CTX697390 - none of the configuration-dependent CVEs matches the saved config."; fi
+	  if [ -n "$b305" ]; then
+		if grep -q "^305$TAB" "$T/f3"; then echo "CTX697305 - this configuration is also exposed to:"; grep "^305$TAB" "$T/f3" | cut -f2-
+		else echo "CTX697305 - none of the configuration-dependent CVEs matches the saved config."; fi
+	  fi
 	  echo "Only the saved config is read: run save ns config first if you changed it live."
-	  echo "CVE-2026-111338: until the upgrade, /var/log/httperror.log can hold authentication material"
-	  echo "after a logout - treat it, and support bundles that contain it, as sensitive."; } >> "$T/f"
+	  if [ -n "$b305" ]; then
+		echo "CVE-2026-111338: until the upgrade, /var/log/httperror.log can hold authentication material"
+		echo "after a logout - treat it, and support bundles that contain it, as sensitive."
+	  fi; } >> "$T/f"
 	if [ "$FIX263" = no ]; then
-		finding REVIEW "Build is affected by PHP2Shell (CTX697263, exploited) and CTX697305 - upgrade to 14.1-73.58 / 13.1-64.39" "$T/f"
+		finding REVIEW "Build is affected by PHP2Shell (CTX697263, exploited), CTX697305 and CTX697390 - upgrade to 14.1-73.64 / 13.1-64.43" "$T/f"
+	elif [ -n "$b305" ]; then
+		finding REVIEW "Build is affected by CTX697305 and CTX697390 (40 CVEs, CVSS up to 9.5) - upgrade to 14.1-73.64 / 13.1-64.43" "$T/f"
 	else
-		finding REVIEW "Build is affected by CTX697305 (28 CVEs, CVSS up to 9.5) - upgrade to 14.1-73.58 / 13.1-64.39" "$T/f"
+		finding REVIEW "Build is affected by CTX697390 (12 CVEs, CVSS up to 9.4) - upgrade to 14.1-73.64 / 13.1-64.43" "$T/f"
 	fi
 ) || { echo "[SKIPPED] check 26 (newest bulletins) stopped with an error (exit $?)"; echo SKIPPED >> "$T/count"; }
+
+# --- 27. FLASHHILL bootkit, WINDHILL and header-keyed login bypass ---------
+(
+	# GTIG / Mandiant (10 Dec 2026, PLUME CASTLE): FLASHHILL replaces
+	# /flash/boot/loader and patches the RAM root on every boot: a PHP web shell
+	# (LogonPoint/Logon.htm or gui/vpn/mtmedia.html), a setuid copy of sh
+	# (/var/python/bin/sh or pyrs), PHP lines in httpd.conf commented out, an
+	# AddType for .htm / .html, /flash/nsconfig/.sigchk.disabled, and SMOKEHILL
+	# as /usr/bin/tar, which puts the bootkit back during an upgrade
+	# (/flash/boot/loader.bak). WINDHILL: the Apache module mod_auth_main.so
+	# (authnx_module). Upgrades and "clear ns config full" do not remove them.
+	: > "$T/f"; : > "$T/f2"; : > "$T/f4"; : > "$T/f5"
+	# GTIG's YARA byte patterns, matched on a one-line hex dump
+	FH='ba1400000089c889d631d2f7f68a4415[0-9a-f]{2}300419413b4d[0-9a-f]{2}75'
+	FO='5589e556538b75088b5d0c5356e8[0-9a-f]{8}5356e8[0-9a-f]{8}5356e8[0-9a-f]{8}5356e8[0-9a-f]{8}83c420895d0c8975088d65f85b5ec9e9'
+	FT='5589e557565383ec[0-9a-f]{2}c645f0[0-9a-f]{2}c645f1[0-9a-f]{2}c645f2[0-9a-f]{2}c645f3[0-9a-f]{2}8d7d[0-9a-f]{2}be[0-9a-f]{8}fcb9[0-9a-f]{2}000000f3a5a46a048d45f050e8[0-9a-f]{8}6a[0-9a-f]{2}8d45[0-9a-f]{2}50e8'
+	FF='5589e557565383ec[0-9a-f]{2}8d7d[0-9a-f]{2}be[0-9a-f]{8}fca5a5a5a566a5a48d7d[0-9a-f]{2}be[0-9a-f]{8}a5a5a5a566a5c645f1[0-9a-f]{2}c645f2[0-9a-f]{2}c645f3[0-9a-f]{2}6a138d45[0-9a-f]{2}50e8[0-9a-f]{8}6a128d45[0-9a-f]{2}50e8[0-9a-f]{8}6a038d45f150e8'
+	FP='5589e557565383ec[0-9a-f]{2}8d7d[0-9a-f]{2}be[0-9a-f]{8}fca5a5a5a566a5a4c645f1[0-9a-f]{2}c645f2[0-9a-f]{2}c645f3[0-9a-f]{2}6a138d5d[0-9a-f]{2}53e8[0-9a-f]{8}6a038d45f150e8'
+	SM='85f67e[0-9a-f]{2}89f631c949b8cdcccccccccccccc4889c849f7e048c1ea024883e2fc488d049248f7d88a8401[0-9a-f]{8}30040f48ffc14839ce75'
+	hx() { od -An -tx1 -v "$1" 2>>"$E" | tr -d ' \n' > "$T/hx"; }
+	for f in "$R"/flash/boot/loader*; do
+		[ -f "$f" ] && [ "$(wc -c < "$f" | tr -d ' ')" -lt 1048576 ] || continue
+		hx "$f"; grep -qE "$FH" "$T/hx" 2>>"$E" || continue
+		n=0; for p in "$FO" "$FT" "$FF" "$FP"; do grep -qE "$p" "$T/hx" 2>>"$E" && n=$((n + 1)); done
+		[ "$n" -ge 2 ] && printf '%s  %s  (FLASHHILL bootkit code, GTIG rule)\n' "$(when "$f")" "${f#$R}"
+	done >> "$T/f"
+	[ -f "$R/flash/boot/loader.bak" ] && ! grep -q 'loader\.bak' "$T/f" &&
+		printf '%s  /flash/boot/loader.bak  (SMOKEHILL keeps the bootkit here during an upgrade)\n' "$(when "$R/flash/boot/loader.bak")" >> "$T/f2"
+	# SMOKEHILL in place of /usr/bin/tar (in RAM): the names it watches for, or its XOR routine
+	t="$R/usr/bin/tar"; hit=""
+	if [ -f "$t" ] && [ "$(wc -c < "$t" | tr -d ' ')" -lt 5242880 ]; then
+		if LC_ALL=C grep -q -e '/flash/boot/loader.bak' -e 'bootloader.tgz' "$t" 2>>"$E"; then hit=1
+		else hx "$t"; grep -qE "$SM" "$T/hx" 2>>"$E" && hit=1; fi
+		[ -n "$hit" ] && printf '%s  /usr/bin/tar  (SMOKEHILL: restores the bootkit after every upgrade)\n' "$(when "$t")" >> "$T/f"
+	fi
+	# code FLASHHILL writes over the comments of the startup scripts in RAM
+	for f in /netscaler/nsstart.sh /netscaler/nsstartpe.sh; do
+		[ -f "$R$f" ] || continue
+		grep -nE '\.sigchk\.disabled|/var/python/bin/(pyrs|sh)([^a-z]|$)|x-httpd-php|mtmedia\.html|LogonPoint/Logon\.htm' "$R$f" 2>>"$E" |
+			cut -c1-160 | sed "s|^|$f:|; s|\$|  (FLASHHILL code in the startup script)|"
+	done >> "$T/f"
+	# the web shell it drops, and the setuid shell
+	for p in /var/netscaler/logon/LogonPoint/Logon.htm /var/netscaler/gui/vpn/mtmedia.html; do
+		[ -f "$R$p" ] || continue
+		if grep -qiE '<[?](php|=)|openssl_decrypt|eval[(]' "$R$p" 2>>"$E"; then
+			printf '%s  %s  (FLASHHILL web shell - PHP code)\n' "$(when "$R$p")" "$p" >> "$T/f"
+		else printf '%s  %s  (a name the FLASHHILL web shell uses)\n' "$(when "$R$p")" "$p" >> "$T/f2"; fi
+	done
+	[ -e "$R/var/python/bin/pyrs" ] && printf '%s  /var/python/bin/pyrs  (FLASHHILL root shell)\n' "$(when "$R/var/python/bin/pyrs")" >> "$T/f"
+	if [ -f "$R/var/python/bin/sh" ]; then
+		if [ -u "$R/var/python/bin/sh" ]; then printf '%s  /var/python/bin/sh  (setuid - FLASHHILL root shell)\n' "$(when "$R/var/python/bin/sh")" >> "$T/f"
+		else printf '%s  /var/python/bin/sh  (FLASHHILL copies its root shell here)\n' "$(when "$R/var/python/bin/sh")" >> "$T/f2"; fi
+	fi
+	[ -e "$R/flash/nsconfig/.sigchk.disabled" ] &&
+		printf '%s  /flash/nsconfig/.sigchk.disabled  (build signature checks turned off - FLASHHILL creates it)\n' "$(when "$R/flash/nsconfig/.sigchk.disabled")" >> "$T/f2"
+	# WINDHILL: the module file, or httpd.conf loading it
+	for d in /netscaler /usr/local /var/netscaler /var/vpn /var/tmp /tmp /flash/nsconfig; do
+		[ -d "$R$d" ] && find "$R$d" -type f \( -name 'mod_auth_main.so' -o -name '*.so' -size -2048k \) -exec grep -l 'authnx_module' {} + 2>>"$E"
+	done | sort -u | list | sed 's/$/  (WINDHILL Apache backdoor module)/' >> "$T/f"
+	for c in /etc/httpd.conf /flash/nsconfig/httpd.conf; do
+		[ -f "$R$c" ] || continue
+		grep -nE 'authnx_module|mod_auth_main\.so' "$R$c" 2>>"$E" | cut -c1-160 | sed "s|^|$c:|; s|\$|  (loads the WINDHILL module)|" >> "$T/f"
+		# PHP switched back on: the comment sign FLASHHILL puts in front of the line
+		grep -nE '^[[:space:]]*#[[:space:]]*php_flag[[:space:]]+engine[[:space:]]+off' "$R$c" 2>>"$E" | cut -c1-120 |
+			sed "s|^|$c:|; s|\$|  (PHP engine switched back on)|" >> "$T/f2"
+		awk -v c="$c" 'index($0, "<FilesMatch") && index($0, ".php") { fm = 1 }
+			fm && /^[[:space:]]*#[[:space:]]*Require all denied/ { printf "%s:%d:%s  (PHP access block commented out)\n", c, NR, $0 }
+			index($0, "</FilesMatch>") { fm = 0 }' "$R$c" 2>>"$E" | cut -c1-160 >> "$T/f2"
+	done
+	finding COMPROMISE "FLASHHILL bootkit / WINDHILL (PLUME CASTLE, GTIG Dec 2026) - an upgrade or config reset does NOT remove it: rebuild the box (CTX694799)" "$T/f"
+	finding REVIEW "Possible FLASHHILL traces - compare with a clean box on the same build" "$T/f2"
+	# login / MFA bypass keyed to a secret request header (GTIG: Sec-Fetch-VpnAuth
+	# on a CS policy, Sec-Fetch-Vpnmfa on an authentication policy), also in
+	# config backups, so a restore does not bring them back
+	for c in "$R"/flash/nsconfig/ns.conf* "$R"/flash/nsconfig/partitions/*/ns.conf*; do
+		[ -f "$c" ] || continue
+		grep -niE 'sec-fetch-vpn(auth|mfa)' "$c" 2>>"$E" | cut -c1-200 | sed "s|^|${c#$R}:|" >> "$T/f4"
+		grep -niE '^add (cs|authentication) policy .*HTTP\.REQ\.HEADER\(\\"[^"\\]+\\"\)\.EQ\(\\"[^"\\]{12,}\\"\)' "$c" 2>>"$E" |
+			grep -viE 'sec-fetch-vpn(auth|mfa)' | cut -c1-200 | sed "s|^|${c#$R}:|" >> "$T/f5"
+	done
+	finding COMPROMISE "Login / MFA bypass policies keyed to the PLUME CASTLE headers (Sec-Fetch-VpnAuth, Sec-Fetch-Vpnmfa) - remove them, also from backups and the HA peer" "$T/f4"
+	finding REVIEW "CS or authentication policies that only check a request header for a fixed value - PLUME CASTLE bypassed login and MFA this way; check that they are yours" "$T/f5"
+) || { echo "[SKIPPED] check 27 (FLASHHILL bootkit) stopped with an error (exit $?)"; echo SKIPPED >> "$T/count"; }
 
 # --- Summary ---------------------------------------------------------------
 nb=0; for f in "$R"/var/vpn/bookmark/*.xml "$R"/var/vpn/bookmark/*/*.xml; do [ -f "$f" ] && nb=$((nb + 1)); done
